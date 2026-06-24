@@ -276,7 +276,7 @@ export function createRoutes(
       corsVaryFix,
       fenceLayer,
       cors(corsOptions),
-      MoveSession.defaultLayer,
+      MoveSession.defaultLayer.pipe(Layer.fresh),
       HttpServer.layerServices,
     ]),
     Layer.provide(LayerNode.buildLayer(app)),

@@ -171,8 +171,8 @@ for (const item of targets) {
     plugins: [plugin],
     external: ["node-gyp"],
     format: "esm",
-    minify: true,
-    sourcemap: sourcemapsFlag ? "linked" : "none",
+    minify: !process.argv.includes("--no-minify"),
+    sourcemap: sourcemapsFlag || process.argv.includes("--no-minify") ? "linked" : "none",
     splitting: true,
     compile: {
       autoloadBunfig: false,

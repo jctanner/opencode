@@ -65,6 +65,16 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
       .handle(
         "session.create",
         Effect.fn(function* (ctx) {
+          yield* Effect.sync(() => {
+            console.error(
+              `[opencode-debug] http.v2.session.create payload=${JSON.stringify({
+                id: ctx.payload.id,
+                agent: ctx.payload.agent,
+                model: ctx.payload.model,
+                location: ctx.payload.location,
+              })}`,
+            )
+          })
           return {
             data: yield* session.create({
               id: ctx.payload.id,
@@ -127,6 +137,18 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
       .handle(
         "session.prompt",
         Effect.fn(function* (ctx) {
+          yield* Effect.sync(() => {
+            console.error(
+              `[opencode-debug] http.v2.session.prompt sessionID=${ctx.params.sessionID} payload=${JSON.stringify({
+                id: ctx.payload.id,
+                delivery: ctx.payload.delivery,
+                resume: ctx.payload.resume,
+                promptTextLength: ctx.payload.prompt.text.length,
+                files: ctx.payload.prompt.files?.length ?? 0,
+                agents: ctx.payload.prompt.agents?.length ?? 0,
+              })}`,
+            )
+          })
           return {
             data: yield* session
               .prompt({

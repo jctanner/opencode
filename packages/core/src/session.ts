@@ -180,9 +180,19 @@ export const layer = Layer.effect(
 
     const result = Service.of({
       create: Effect.fn("V2Session.create")(function* (input) {
+        yield* Effect.sync(() => {
+          console.error(
+            `[opencode-debug] SessionV2.create.start directory=${input.location.directory} workspaceID=${input.location.workspaceID ?? ""} agent=${input.agent ?? ""} model=${input.model ? `${input.model.providerID}/${input.model.id}` : ""}`,
+          )
+        })
         const sessionID = input.id ?? SessionSchema.ID.create()
         const recorded = yield* store.get(sessionID)
-        if (recorded) return recorded
+        if (recorded) {
+          yield* Effect.sync(() => {
+            console.error(`[opencode-debug] SessionV2.create.existing sessionID=${sessionID}`)
+          })
+          return recorded
+        }
         const project = yield* projects.resolve(input.location.directory)
         yield* db
           .insert(ProjectTable)
@@ -230,9 +240,18 @@ export const layer = Layer.effect(
                 )
             }),
           )
-        if (projected.type === "existing") return projected.session
+        if (projected.type === "existing") {
+          yield* Effect.sync(() => {
+            console.error(`[opencode-debug] SessionV2.create.projected-existing sessionID=${sessionID}`)
+          })
+          return projected.session
+        }
         // TODO: Restore recorded sessions onto replacement synchronized workspaces in a future API slice.
-        return yield* result.get(sessionID).pipe(Effect.orDie)
+        const created = yield* result.get(sessionID).pipe(Effect.orDie)
+        yield* Effect.sync(() => {
+          console.error(`[opencode-debug] SessionV2.create.done sessionID=${created.id}`)
+        })
+        return created
       }),
       get: Effect.fn("V2Session.get")(function* (sessionID) {
         const session = yield* store.get(sessionID)
@@ -326,6 +345,11 @@ export const layer = Layer.effect(
       prompt: Effect.fn("V2Session.prompt")((input) =>
         Effect.uninterruptible(
           Effect.gen(function* () {
+            yield* Effect.sync(() => {
+              console.error(
+                `[opencode-debug] SessionV2.prompt.start sessionID=${input.sessionID} messageID=${input.id ?? ""} delivery=${input.delivery ?? "steer"} resume=${input.resume ?? true}`,
+              )
+            })
             yield* result.get(input.sessionID)
             const messageID = input.id ?? SessionMessage.ID.create()
             const delivery = input.delivery ?? "steer"
@@ -344,7 +368,24 @@ export const layer = Layer.effect(
             )
             if (!SessionInput.equivalent(admitted, expected))
               return yield* new PromptConflictError({ sessionID: input.sessionID, messageID })
-            if (input.resume !== false) yield* execution.wake(admitted.sessionID)
+            yield* Effect.sync(() => {
+              console.error(
+                `[opencode-debug] SessionV2.prompt.admitted sessionID=${admitted.sessionID} messageID=${admitted.messageID} admittedSeq=${admitted.admittedSeq} resume=${input.resume ?? true}`,
+              )
+            })
+            if (input.resume !== false) {
+              yield* Effect.sync(() => {
+                console.error(`[opencode-debug] SessionV2.prompt.wake sessionID=${admitted.sessionID}`)
+              })
+              yield* execution.wake(admitted.sessionID)
+              yield* Effect.sync(() => {
+                console.error(`[opencode-debug] SessionV2.prompt.wake-returned sessionID=${admitted.sessionID}`)
+              })
+            } else {
+              yield* Effect.sync(() => {
+                console.error(`[opencode-debug] SessionV2.prompt.resume-disabled sessionID=${admitted.sessionID}`)
+              })
+            }
             return admitted
           }),
         ),
@@ -394,8 +435,23 @@ export const layer = Layer.effect(
   }),
 )
 
+const _noopWithLog = Layer.effect(SessionExecution.Service, Effect.gen(function* () {
+  yield* Effect.sync(() => {
+    console.error("[opencode-debug] SessionV2.defaultLayer constructing noop execution!")
+    console.error(new Error("[opencode-debug] defaultLayer construction stack").stack)
+  })
+  return SessionExecution.Service.of({
+    resume: (sessionID) => Effect.sync(() => { console.error(`[opencode-debug] SessionExecution.noop.resume sessionID=${sessionID}`) }),
+    wake: (sessionID) => Effect.sync(() => {
+      console.error(`[opencode-debug] SessionExecution.noop-from-defaultLayer.wake sessionID=${sessionID}`)
+      console.error(new Error("[opencode-debug] noop-from-defaultLayer.wake stack").stack)
+    }),
+    interrupt: (sessionID) => Effect.sync(() => { console.error(`[opencode-debug] SessionExecution.noop.interrupt sessionID=${sessionID}`) }),
+  })
+}))
+
 export const defaultLayer = layer.pipe(
-  Layer.provide(SessionExecution.noopLayer),
+  Layer.provide(_noopWithLog),
   Layer.provide(SessionStore.defaultLayer),
   Layer.provide(SessionProjector.defaultLayer),
   Layer.provide(EventV2.defaultLayer),
